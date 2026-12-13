@@ -1,8 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
+  buildCustomerWhatsAppUrl,
   generateOrderId,
   isValidMoroccanPhone,
   normalizeMoroccanPhone,
+  toLocalMoroccanPhone,
   type OrderPayload,
 } from "../src/lib/order";
 
@@ -98,6 +100,10 @@ function buildWebhookPayload(
   casablancaTime: string
 ): Record<string, unknown> {
   const isTestOrder = /(^|\s)(test|تيست)(\s|$)/i.test(order.name);
+  const localPhone = toLocalMoroccanPhone(order.phone);
+  const waUrl = buildCustomerWhatsAppUrl(order.phone);
+  const addressWithWa = order.address ? `${order.address} | ${waUrl}` : waUrl;
+
   return {
     product: "bathroom",
     id: order.order_id,
@@ -106,11 +112,14 @@ function buildWebhookPayload(
     timestamp_casablanca: casablancaTime,
     name: order.name,
     full_name: order.name,
-    phone: order.phone,
+    phone: localPhone,
+    whatsapp: waUrl,
+    whatsapp_url: waUrl,
     city: order.city,
-    address: order.address || "غير محدد",
-    size_note:
-      order.address || "أغطية مقاعد المراحيض المعقمة والمقاومة للماء",
+    address: addressWithWa,
+    size_note: order.address
+      ? `${order.address} — WhatsApp: ${waUrl}`
+      : `WhatsApp: ${waUrl}`,
     pack: order.pack_label,
     pack_label: order.pack_label,
     q: order.quantity_boxes,
@@ -190,6 +199,7 @@ function buildTelegramMessage(
   casablancaTime: string
 ): string {
   const addressDisplay = order.address ? order.address : "غير محدد";
+  const waUrl = buildCustomerWhatsAppUrl(order.phone);
 
   return [
     "🛒 <b>طلب جديد — أغطية المراحيض المعقمة</b>",
@@ -200,6 +210,9 @@ function buildTelegramMessage(
     `📞 <b>الهاتف:</b> ${escapeHtml(order.phone)}`,
     `📍 <b>المدينة:</b> ${escapeHtml(order.city)}`,
     `🏠 <b>العنوان:</b> ${escapeHtml(addressDisplay)}`,
+    ...(waUrl
+      ? [`💬 <b>WhatsApp:</b> <a href="${escapeHtml(waUrl)}">${escapeHtml(waUrl)}</a>`]
+      : []),
     `🕒 <b>التوقيت:</b> ${escapeHtml(casablancaTime)}`,
   ].join("\n");
 }

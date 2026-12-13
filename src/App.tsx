@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   PACK_OPTIONS,
+  buildCustomerWhatsAppUrl,
   generateOrderId,
   isValidMoroccanPhone,
   normalizeMoroccanPhone,
+  toLocalMoroccanPhone,
   type OrderPayload,
   type PackOption,
 } from "@/lib/order";
@@ -66,8 +68,33 @@ function isStaticGitHubPagesHost(): boolean {
   return /\.github\.io$/i.test(window.location.hostname);
 }
 
+function getUtmSummary(): string {
+  if (typeof window === "undefined") return "direct";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const parts: string[] = [];
+    const source = params.get("utm_source");
+    const medium = params.get("utm_medium");
+    const campaign = params.get("utm_campaign");
+    const content = params.get("utm_content");
+    if (source) parts.push(`source:${source}`);
+    if (medium) parts.push(`medium:${medium}`);
+    if (campaign) parts.push(`campaign:${campaign}`);
+    if (content) parts.push(`content:${content}`);
+    return parts.length > 0 ? parts.join(" | ") : "direct";
+  } catch {
+    return "direct";
+  }
+}
+
 function buildAppsScriptBody(payload: OrderPayload): string {
   const isTestOrder = /(^|\s)(test|تيست)(\s|$)/i.test(payload.name);
+  const localPhone = toLocalMoroccanPhone(payload.phone);
+  const waUrl = buildCustomerWhatsAppUrl(payload.phone);
+  const addressWithWa = payload.address
+    ? `${payload.address} | ${waUrl}`
+    : waUrl;
+
   return JSON.stringify({
     product: "bathroom",
     id: payload.order_id,
@@ -75,11 +102,14 @@ function buildAppsScriptBody(payload: OrderPayload): string {
     timestamp: new Date().toISOString(),
     name: payload.name,
     full_name: payload.name,
-    phone: payload.phone,
+    phone: localPhone,
+    whatsapp: waUrl,
+    whatsapp_url: waUrl,
     city: payload.city,
-    address: payload.address || "غير محدد",
-    size_note:
-      payload.address || "أغطية مقاعد المراحيض المعقمة والمقاومة للماء",
+    address: addressWithWa,
+    size_note: payload.address
+      ? `${payload.address} — WhatsApp: ${waUrl}`
+      : `WhatsApp: ${waUrl}`,
     pack: payload.pack_label,
     pack_label: payload.pack_label,
     q: payload.quantity_boxes,
@@ -89,7 +119,7 @@ function buildAppsScriptBody(payload: OrderPayload): string {
     source_url: payload.source_url,
     user_agent: payload.user_agent,
     is_test: isTestOrder,
-    src: isTestOrder ? "test" : "direct",
+    src: isTestOrder ? "test" : getUtmSummary(),
   });
 }
 

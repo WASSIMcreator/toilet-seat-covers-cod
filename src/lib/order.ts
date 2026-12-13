@@ -78,6 +78,36 @@ export function isValidMoroccanPhone(raw: string): boolean {
   return /^(?:0[567]\d{8}|\+212[567]\d{8})$/.test(normalized);
 }
 
+/**
+ * Converts any valid Moroccan phone (06..., +2126...) to local 10-digit format (06XXXXXXXX).
+ */
+export function toLocalMoroccanPhone(raw: string): string {
+  const normalized = normalizeMoroccanPhone(raw);
+  if (normalized.startsWith("+212") && normalized.length === 13) {
+    return `0${normalized.slice(4)}`;
+  }
+  return normalized;
+}
+
+/**
+ * Converts any valid Moroccan phone to WhatsApp international digits (2126XXXXXXXX).
+ */
+export function toMoroccanWhatsAppNumber(raw: string): string {
+  const normalized = normalizeMoroccanPhone(raw);
+  if (normalized.startsWith("+212") && normalized.length === 13) {
+    return normalized.slice(1);
+  }
+  if (/^0[567]\d{8}$/.test(normalized)) {
+    return `212${normalized.slice(1)}`;
+  }
+  return normalized.replace(/[^\d]/g, "");
+}
+
+export function buildCustomerWhatsAppUrl(rawPhone: string): string {
+  const waDigits = toMoroccanWhatsAppNumber(rawPhone);
+  return waDigits ? `https://wa.me/${waDigits}` : "";
+}
+
 export function generateOrderId(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let suffix = "";
