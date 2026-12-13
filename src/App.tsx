@@ -91,12 +91,9 @@ function buildAppsScriptBody(payload: OrderPayload): string {
   const isTestOrder = /(^|\s)(test|تيست)(\s|$)/i.test(payload.name);
   const localPhone = toLocalMoroccanPhone(payload.phone);
   const waUrl = buildCustomerWhatsAppUrl(payload.phone);
-  const addressWithWa = payload.address
-    ? `${payload.address} | ${waUrl}`
-    : waUrl;
 
   return JSON.stringify({
-    product: "bathroom",
+    product: "housses_jetables",
     id: payload.order_id,
     order_id: payload.order_id,
     timestamp: new Date().toISOString(),
@@ -106,10 +103,8 @@ function buildAppsScriptBody(payload: OrderPayload): string {
     whatsapp: waUrl,
     whatsapp_url: waUrl,
     city: payload.city,
-    address: addressWithWa,
-    size_note: payload.address
-      ? `${payload.address} — WhatsApp: ${waUrl}`
-      : `WhatsApp: ${waUrl}`,
+    address: payload.address || "",
+    size_note: payload.address || "أغطية مقاعد المراحيض المعقمة والمقاومة للماء",
     pack: payload.pack_label,
     pack_label: payload.pack_label,
     q: payload.quantity_boxes,

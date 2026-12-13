@@ -102,10 +102,9 @@ function buildWebhookPayload(
   const isTestOrder = /(^|\s)(test|تيست)(\s|$)/i.test(order.name);
   const localPhone = toLocalMoroccanPhone(order.phone);
   const waUrl = buildCustomerWhatsAppUrl(order.phone);
-  const addressWithWa = order.address ? `${order.address} | ${waUrl}` : waUrl;
 
   return {
-    product: "bathroom",
+    product: "housses_jetables",
     id: order.order_id,
     order_id: order.order_id,
     timestamp: new Date().toISOString(),
@@ -116,10 +115,8 @@ function buildWebhookPayload(
     whatsapp: waUrl,
     whatsapp_url: waUrl,
     city: order.city,
-    address: addressWithWa,
-    size_note: order.address
-      ? `${order.address} — WhatsApp: ${waUrl}`
-      : `WhatsApp: ${waUrl}`,
+    address: order.address || "",
+    size_note: order.address || "أغطية مقاعد المراحيض المعقمة والمقاومة للماء",
     pack: order.pack_label,
     pack_label: order.pack_label,
     q: order.quantity_boxes,
