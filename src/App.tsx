@@ -52,7 +52,46 @@ const FAQ_ITEMS = [
 ] as const;
 
 const RAW_WHATSAPP_NUMBER =
-  (import.meta.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? "").replace(/[^\d]/g, "");
+  (import.meta.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? "212706828446").replace(
+    /[^\d]/g,
+    ""
+  );
+
+// Public AL BARAKA unified Google Apps Script Web App (Telegram token stays strictly on Google's servers)
+const ALBARAKA_APPS_SCRIPT_URL =
+  "https://script.google.com/macros/s/AKfycbw9bqHm5sMdjRlY6XCopMk5S5Fnhsn74mLirwllox8x_ef28kxWh0Ja46yyI-K9q96yYA/exec";
+
+function isStaticGitHubPagesHost(): boolean {
+  if (typeof window === "undefined") return false;
+  return /\.github\.io$/i.test(window.location.hostname);
+}
+
+function buildAppsScriptBody(payload: OrderPayload): string {
+  const isTestOrder = /(^|\s)(test|تيست)(\s|$)/i.test(payload.name);
+  return JSON.stringify({
+    product: "bathroom",
+    id: payload.order_id,
+    order_id: payload.order_id,
+    timestamp: new Date().toISOString(),
+    name: payload.name,
+    full_name: payload.name,
+    phone: payload.phone,
+    city: payload.city,
+    address: payload.address || "غير محدد",
+    size_note:
+      payload.address || "أغطية مقاعد المراحيض المعقمة والمقاومة للماء",
+    pack: payload.pack_label,
+    pack_label: payload.pack_label,
+    q: payload.quantity_boxes,
+    quantity_boxes: payload.quantity_boxes,
+    price: payload.total_price,
+    total_price: payload.total_price,
+    source_url: payload.source_url,
+    user_agent: payload.user_agent,
+    is_test: isTestOrder,
+    src: isTestOrder ? "test" : "direct",
+  });
+}
 
 function safeTrackPurchase(order: {
   orderId: string;
@@ -271,15 +310,37 @@ export default function LandingPageClient() {
       : null;
 
     try {
-      const response = await fetch("/api/order", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify(payload),
-        signal: controller?.signal,
-      });
+      let response: Response;
+      if (isStaticGitHubPagesHost()) {
+        // GitHub Pages static host: dispatch directly to AL BARAKA unified Apps Script (zero CORS preflight)
+        response = await fetch(ALBARAKA_APPS_SCRIPT_URL, {
+          method: "POST",
+          redirect: "follow",
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          body: buildAppsScriptBody(payload),
+          signal: controller?.signal,
+        });
+      } else {
+        response = await fetch("/api/order", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify(payload),
+          signal: controller?.signal,
+        });
+        // Fallback if hosted on a custom domain pointed to GitHub Pages (where /api/order returns 404/405)
+        if (response.status === 404 || response.status === 405) {
+          response = await fetch(ALBARAKA_APPS_SCRIPT_URL, {
+            method: "POST",
+            redirect: "follow",
+            headers: { "Content-Type": "text/plain;charset=UTF-8" },
+            body: buildAppsScriptBody(payload),
+            signal: controller?.signal,
+          });
+        }
+      }
 
       const data = (await response.json().catch(() => null)) as {
         ok?: boolean;
@@ -430,7 +491,7 @@ export default function LandingPageClient() {
 
           <div className="hero-media-card">
             <img
-              src="/images/hero.jpg"
+              src="./images/hero.jpg"
               alt="أغطية مقاعد المراحيض المعقمة والمقاومة للماء — 50 قطعة في كل علبة"
               className="hero-image"
               width={448}
@@ -931,7 +992,7 @@ export default function LandingPageClient() {
             <article className="proof-card">
               <div className="proof-image-wrap">
                 <img
-                  src="/images/lifestyle.jpg"
+                  src="./images/lifestyle.jpg"
                   alt="أكياس فردية صغيرة كدخل فالصاك أو الجيب — مثالية للعمل، السفر والأطفال"
                   className="proof-image"
                   width={448}
@@ -956,7 +1017,7 @@ export default function LandingPageClient() {
             <article className="proof-card">
               <div className="proof-image-wrap">
                 <img
-                  src="/images/waterproof.jpg"
+                  src="./images/waterproof.jpg"
                   alt="عازل 100% للماء والبكتيريا — حماية كاملة لمقعد المرحاض"
                   className="proof-image"
                   width={448}
