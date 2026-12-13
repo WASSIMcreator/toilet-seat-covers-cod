@@ -11,16 +11,25 @@ function buildMetaPixelSnippet(pixelId: string): string {
 
   return `<script>
       try {
-        !function(f,b,e,v,n,t,s)
-        {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-        n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-        if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-        n.queue=[];t=b.createElement(e);t.async=!0;
-        t.src=v;s=b.getElementsByTagName(e)[0];
-        s.parentNode.insertBefore(t,s)}(window, document,'script',
-        'https://connect.facebook.net/en_US/fbevents.js');
-        fbq('init', '${clean}');
-        fbq('track', 'PageView');
+        if (!/[?&]test=1\\b/i.test(window.location.search || '')) {
+          !function(f,b,e,v,n,t,s)
+          {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+          n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+          if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+          n.queue=[];t=b.createElement(e);t.async=!0;
+          t.src=v;s=b.getElementsByTagName(e)[0];
+          s.parentNode.insertBefore(t,s)}(window, document,'script',
+          'https://connect.facebook.net/en_US/fbevents.js');
+          fbq('init', '${clean}');
+          fbq('track', 'PageView');
+          fbq('track', 'ViewContent', {
+            content_name: 'Housses Jetables Toilette',
+            content_ids: ['housses-jetables'],
+            content_type: 'product',
+            value: 139,
+            currency: 'MAD'
+          });
+        }
       } catch (e) {}
     </script>`;
 }
@@ -62,9 +71,9 @@ export default defineConfig(({ mode }) => {
   }
 
   const metaPixelId =
-    process.env.NEXT_PUBLIC_META_PIXEL_ID ??
-    allEnv.NEXT_PUBLIC_META_PIXEL_ID ??
-    "";
+    process.env.NEXT_PUBLIC_META_PIXEL_ID ||
+    allEnv.NEXT_PUBLIC_META_PIXEL_ID ||
+    "1521469313162842";
 
   return {
     base: "./",

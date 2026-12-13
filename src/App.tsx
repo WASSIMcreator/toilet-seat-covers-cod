@@ -87,8 +87,34 @@ function getUtmSummary(): string {
   }
 }
 
+function getCookieValue(name: string): string {
+  try {
+    if (typeof document === "undefined") return "";
+    const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+    return match ? decodeURIComponent(match[1]) : "";
+  } catch {
+    return "";
+  }
+}
+
+function getFbcValue(): string {
+  const existing = getCookieValue("_fbc");
+  if (existing) return existing;
+  try {
+    if (typeof window === "undefined") return "";
+    const fbclid = new URLSearchParams(window.location.search).get("fbclid");
+    if (fbclid) return `fb.1.${Date.now()}.${fbclid}`;
+  } catch {
+    // ignore
+  }
+  return "";
+}
+
 function buildAppsScriptBody(payload: OrderPayload): string {
-  const isTestOrder = /(^|\s)(test|تيست)(\s|$)/i.test(payload.name);
+  const isTestOrder =
+    /(^|\s)(test|تيست)(\s|$)/i.test(payload.name) ||
+    (typeof window !== "undefined" &&
+      /[?&]test=1\b/i.test(window.location.search || ""));
   const localPhone = toLocalMoroccanPhone(payload.phone);
   const waUrl = buildCustomerWhatsAppUrl(payload.phone);
 
@@ -96,6 +122,8 @@ function buildAppsScriptBody(payload: OrderPayload): string {
     product: "housses_jetables",
     id: payload.order_id,
     order_id: payload.order_id,
+    event_id: `lead_${payload.order_id}`,
+    purchase_event_id: `pur_${payload.order_id}`,
     timestamp: new Date().toISOString(),
     name: payload.name,
     full_name: payload.name,
@@ -111,6 +139,8 @@ function buildAppsScriptBody(payload: OrderPayload): string {
     quantity_boxes: payload.quantity_boxes,
     price: payload.total_price,
     total_price: payload.total_price,
+    fbp: isTestOrder ? "" : getCookieValue("_fbp"),
+    fbc: isTestOrder ? "" : getFbcValue(),
     source_url: payload.source_url,
     user_agent: payload.user_agent,
     is_test: isTestOrder,
@@ -123,19 +153,41 @@ function safeTrackPurchase(order: {
   totalPrice: number;
   packLabel: string;
   quantityBoxes: number;
+  customerName: string;
 }) {
   try {
+    const isTestOrder =
+      /(^|\s)(test|تيست)(\s|$)/i.test(order.customerName) ||
+      (typeof window !== "undefined" &&
+        /[?&]test=1\b/i.test(window.location.search || ""));
+    if (isTestOrder) return;
+
     if (typeof window !== "undefined" && typeof window.fbq === "function") {
+      window.fbq(
+        "track",
+        "Lead",
+        {
+          value: order.totalPrice,
+          currency: "MAD",
+          content_ids: ["housses-jetables"],
+          content_type: "product",
+          content_name: order.packLabel,
+          num_items: order.quantityBoxes,
+        },
+        { eventID: `lead_${order.orderId}` }
+      );
       window.fbq(
         "track",
         "Purchase",
         {
           value: order.totalPrice,
           currency: "MAD",
+          content_ids: ["housses-jetables"],
+          content_type: "product",
           content_name: order.packLabel,
           num_items: order.quantityBoxes,
         },
-        { eventID: order.orderId }
+        { eventID: `pur_${order.orderId}` }
       );
     }
   } catch {
@@ -382,12 +434,13 @@ export default function LandingPageClient() {
 
       const confirmedOrderId = data.order_id || orderId;
 
-      // Fire Meta Pixel Purchase strictly AFTER confirmed HTTP 200 inside try/catch
+      // Fire Meta Pixel Lead + Purchase strictly AFTER confirmed HTTP 200 inside try/catch
       safeTrackPurchase({
         orderId: confirmedOrderId,
         totalPrice: selectedPack.price,
         packLabel: selectedPack.label,
         quantityBoxes: selectedPack.quantityBoxes,
+        customerName: payload.name,
       });
 
       setCompletedOrder({
