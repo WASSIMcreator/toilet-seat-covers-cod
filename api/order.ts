@@ -7,6 +7,8 @@ import {
 } from "../src/lib/order";
 
 const GENERIC_RETRY_ERROR = "وقع مشكل تقني بسيط، عاود الضغط على تأكيد الطلب";
+const DEFAULT_ALBARAKA_WEBHOOK_URL =
+  "https://script.google.com/macros/s/AKfycbw9bqHm5sMdjRlY6XCopMk5S5Fnhsn74mLirwllox8x_ef28kxWh0Ja46yyI-K9q96yYA/exec";
 
 interface NodeApiRequest extends IncomingMessage {
   body?: unknown;
@@ -85,34 +87,99 @@ function cleanString(value: unknown, maxLength = 250): string {
   return value.trim().slice(0, maxLength);
 }
 
-async function backupToGoogleSheets(
+interface WebhookDispatchResult {
+  ok: boolean;
+  telegram?: boolean;
+  error?: string;
+}
+
+function buildWebhookPayload(
+  order: OrderPayload,
+  casablancaTime: string
+): Record<string, unknown> {
+  const isTestOrder = /(^|\s)(test|تيست)(\s|$)/i.test(order.name);
+  return {
+    product: "bathroom",
+    id: order.order_id,
+    order_id: order.order_id,
+    timestamp: new Date().toISOString(),
+    timestamp_casablanca: casablancaTime,
+    name: order.name,
+    full_name: order.name,
+    phone: order.phone,
+    city: order.city,
+    address: order.address || "غير محدد",
+    size_note:
+      order.address || "أغطية مقاعد المراحيض المعقمة والمقاومة للماء",
+    pack: order.pack_label,
+    pack_label: order.pack_label,
+    q: order.quantity_boxes,
+    quantity_boxes: order.quantity_boxes,
+    price: order.total_price,
+    total_price: order.total_price,
+    source_url: order.source_url,
+    user_agent: order.user_agent,
+    is_test: isTestOrder,
+    src: isTestOrder ? "test" : "direct",
+  };
+}
+
+async function postToGoogleSheetsWebhook(
   webhookUrl: string,
-  payload: OrderPayload & { timestamp_casablanca: string }
-): Promise<void> {
+  order: OrderPayload,
+  casablancaTime: string,
+  timeoutMs: number
+): Promise<WebhookDispatchResult> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    const isAppsScript = webhookUrl.includes("script.google.com");
     const response = await fetch(webhookUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      redirect: "follow",
+      headers: {
+        "Content-Type": isAppsScript
+          ? "text/plain;charset=UTF-8"
+          : "application/json",
+      },
+      body: JSON.stringify(buildWebhookPayload(order, casablancaTime)),
       signal: controller.signal,
     });
 
+    const responseText = await response.text().catch(() => "");
     if (!response.ok) {
-      const responseText = await response.text().catch(() => "");
-      console.error("[/api/order] Google Sheets backup non-OK response:", {
-        status: response.status,
-        order_id: payload.order_id,
-        body: responseText.slice(0, 300),
-      });
+      return {
+        ok: false,
+        error: `HTTP ${response.status}: ${responseText.slice(0, 300)}`,
+      };
     }
+
+    if (responseText.trim().startsWith("{")) {
+      try {
+        const parsed = JSON.parse(responseText) as {
+          ok?: boolean;
+          telegram?: boolean;
+          error?: string;
+        };
+        if (parsed.ok === false) {
+          return {
+            ok: false,
+            error: parsed.error || "Webhook returned ok:false",
+          };
+        }
+        return { ok: true, telegram: parsed.telegram };
+      } catch {
+        // Non-JSON 200 response from generic webhook is still considered OK
+      }
+    }
+
+    return { ok: true };
   } catch (error) {
-    console.error("[/api/order] Google Sheets backup failed (non-blocking):", {
-      order_id: payload.order_id,
+    return {
+      ok: false,
       error: error instanceof Error ? error.message : String(error),
-    });
+    };
   } finally {
     clearTimeout(timeout);
   }
@@ -281,30 +348,57 @@ export default async function handler(
   const casablancaTime = formatCasablancaTime(new Date());
 
   try {
-    // Step A (Backup First): Optional Google Sheets webhook with 5s timeout (non-blocking)
-    const googleSheetWebhookUrl = process.env.GOOGLE_SHEET_WEBHOOK_URL?.trim();
-    if (googleSheetWebhookUrl) {
-      await backupToGoogleSheets(googleSheetWebhookUrl, {
-        ...order,
-        timestamp_casablanca: casablancaTime,
-      });
-    }
-
-    // Step B (Telegram Dispatch): Server-side only via Bot API
+    const googleSheetWebhookUrl =
+      process.env.GOOGLE_SHEET_WEBHOOK_URL?.trim() ||
+      DEFAULT_ALBARAKA_WEBHOOK_URL;
     const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
     const telegramChatId = process.env.TELEGRAM_CHAT_ID?.trim();
+    const hasDirectTelegram = Boolean(telegramBotToken && telegramChatId);
 
-    if (!telegramBotToken || !telegramChatId) {
+    if (hasDirectTelegram && telegramBotToken && telegramChatId) {
+      // Step A (Backup First): Google Sheets webhook with 5s timeout (non-blocking)
+      if (googleSheetWebhookUrl) {
+        const backupResult = await postToGoogleSheetsWebhook(
+          googleSheetWebhookUrl,
+          order,
+          casablancaTime,
+          5000
+        );
+        if (!backupResult.ok) {
+          console.error(
+            "[/api/order] Google Sheets backup failed (non-blocking):",
+            {
+              order_id: order.order_id,
+              error: backupResult.error,
+            }
+          );
+        }
+      }
+
+      // Step B (Telegram Dispatch): Direct server-side Bot API
+      const messageHtml = buildTelegramMessage(order, casablancaTime);
+      await dispatchToTelegram(telegramBotToken, telegramChatId, messageHtml);
+    } else if (googleSheetWebhookUrl) {
+      // Unified AL BARAKA Backend Mode (writes to Google Sheets + dispatches to @Albaraka_collagene_bot)
+      const unifiedResult = await postToGoogleSheetsWebhook(
+        googleSheetWebhookUrl,
+        order,
+        casablancaTime,
+        12000
+      );
+      if (!unifiedResult.ok) {
+        throw new Error(
+          `Unified AL BARAKA webhook failed: ${unifiedResult.error ?? "Unknown error"}`
+        );
+      }
+    } else {
       console.error(
-        "[/api/order] Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID environment variables.",
+        "[/api/order] Missing Telegram and Google Sheet webhook configuration.",
         { order }
       );
       sendJson(res, 500, { ok: false, error: GENERIC_RETRY_ERROR });
       return;
     }
-
-    const messageHtml = buildTelegramMessage(order, casablancaTime);
-    await dispatchToTelegram(telegramBotToken, telegramChatId, messageHtml);
 
     sendJson(res, 200, {
       ok: true,
