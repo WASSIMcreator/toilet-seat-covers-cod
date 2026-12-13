@@ -111,8 +111,11 @@ export default function LandingPageClient() {
 
   const scrollToOrderForm = useCallback(() => {
     const target = orderSectionRef.current;
-    if (target) {
+    if (!target) return;
+    try {
       target.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch {
+      target.scrollIntoView(true);
     }
   }, []);
 
@@ -189,11 +192,11 @@ export default function LandingPageClient() {
     }
   };
 
-  const validateFields = (): FieldErrors => {
+  const validateFields = (current: FormFields): FieldErrors => {
     const errors: FieldErrors = {};
-    const trimmedName = fields.name.trim();
-    const trimmedPhone = fields.phone.trim();
-    const trimmedCity = fields.city.trim();
+    const trimmedName = current.name.trim();
+    const trimmedPhone = current.phone.trim();
+    const trimmedCity = current.city.trim();
 
     if (!trimmedName || trimmedName.length < 2) {
       errors.name = "يرجى إدخال الاسم الكامل";
@@ -216,8 +219,25 @@ export default function LandingPageClient() {
     // Strict double-submit protection
     if (isSubmittingRef.current) return;
 
+    // Merge React state with live FormData so silent iOS/Android autofill is never missed
+    const formData = new FormData(event.currentTarget);
+    const resolvedFields: FormFields = {
+      name: fields.name || String(formData.get("name") ?? ""),
+      phone: fields.phone || String(formData.get("phone") ?? ""),
+      city: fields.city || String(formData.get("city") ?? ""),
+      address: fields.address || String(formData.get("address") ?? ""),
+    };
+    if (
+      resolvedFields.name !== fields.name ||
+      resolvedFields.phone !== fields.phone ||
+      resolvedFields.city !== fields.city ||
+      resolvedFields.address !== fields.address
+    ) {
+      setFields(resolvedFields);
+    }
+
     setServerError("");
-    const errors = validateFields();
+    const errors = validateFields(resolvedFields);
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       return;
@@ -227,14 +247,14 @@ export default function LandingPageClient() {
     setIsSubmitting(true);
 
     const orderId = generateOrderId();
-    const normalizedPhone = normalizeMoroccanPhone(fields.phone.trim());
+    const normalizedPhone = normalizeMoroccanPhone(resolvedFields.phone.trim());
 
     const payload: OrderPayload = {
       order_id: orderId,
-      name: fields.name.trim(),
+      name: resolvedFields.name.trim(),
       phone: normalizedPhone,
-      city: fields.city.trim(),
-      address: fields.address.trim(),
+      city: resolvedFields.city.trim(),
+      address: resolvedFields.address.trim(),
       pack_label: selectedPack.label,
       quantity_boxes: selectedPack.quantityBoxes,
       total_price: selectedPack.price,
@@ -244,6 +264,12 @@ export default function LandingPageClient() {
         typeof navigator !== "undefined" ? navigator.userAgent : "",
     };
 
+    const controller =
+      typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = controller
+      ? window.setTimeout(() => controller.abort(), 20000)
+      : null;
+
     try {
       const response = await fetch("/api/order", {
         method: "POST",
@@ -252,6 +278,7 @@ export default function LandingPageClient() {
           Accept: "application/json",
         },
         body: JSON.stringify(payload),
+        signal: controller?.signal,
       });
 
       const data = (await response.json().catch(() => null)) as {
@@ -287,16 +314,25 @@ export default function LandingPageClient() {
       });
 
       window.setTimeout(() => {
-        orderSectionRef.current?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
+        try {
+          orderSectionRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+        } catch {
+          orderSectionRef.current?.scrollIntoView(true);
+        }
       }, 60);
-    } catch {
+    } catch (err) {
+      const isTimeout =
+        err instanceof DOMException && err.name === "AbortError";
       setServerError(
-        "تعذر الاتصال بالخادم، تأكد من الأنترنت وعاود الضغط على تأكيد الطلب."
+        isTimeout
+          ? "انتهت مهلة الاتصال، تأكد من الأنترنت وعاود الضغط على تأكيد الطلب."
+          : "تعذر الاتصال بالخادم، تأكد من الأنترنت وعاود الضغط على تأكيد الطلب."
       );
     } finally {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
       isSubmittingRef.current = false;
       setIsSubmitting(false);
     }

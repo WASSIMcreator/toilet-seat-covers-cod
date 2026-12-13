@@ -57,6 +57,8 @@ export interface OrderPayload {
  */
 export function normalizeMoroccanPhone(raw: string): string {
   const arabicDigitsNormalized = raw
+    // Strip invisible Unicode bidi/direction/BOM marks injected by iPhone Contacts & autofill
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "")
     .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
 

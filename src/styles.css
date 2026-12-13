@@ -59,6 +59,25 @@ input,
 select,
 textarea {
   font-family: inherit;
+  touch-action: manipulation;
+}
+
+/* Prevent iOS Safari / WebView auto-zoom on any form control */
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+/* Keep browser autofill styling crisp and >= 16px */
+.field-input:-webkit-autofill,
+.field-input:-webkit-autofill:hover,
+.field-input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--white) inset;
+  box-shadow: 0 0 0 1000px var(--white) inset;
+  -webkit-text-fill-color: var(--navy);
+  font-size: 16px;
+  transition: background-color 9999s ease-in-out 0s;
 }
 
 /* Mobile-first centered shell (max 480px) */
